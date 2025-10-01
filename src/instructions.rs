@@ -3,6 +3,8 @@ use std::{
     process,
 };
 
+use crossterm::event::{self, Event, KeyCode};
+
 use crate::vm::VM;
 
 #[derive(Debug)]
@@ -264,13 +266,15 @@ pub fn trap(instr: u16, vm: &mut VM) {
     let trap_code = instr & 0xFF;
     let pc = vm.registers.pc;
 
+    vm.registers.update(7, pc);
+
     match trap_code {
         0x20 => {
-            let mut buffer = [0; 1];
-            std::io::stdin().read_exact(&mut buffer).unwrap();
-            vm.registers.r0 = buffer[0] as u16;
+            let c = vm.getc_blocking();
+            vm.registers.r0 = vm.registers.r0 & 0xFF;
+            vm.registers.r0 = (c & 0xFF) as u16;
 
-            println!("input: {}", buffer[0]);
+            println!("input: {}", c);
 
             // match crossterm::event::read().unwrap() {
             //     Event::Key(key_event) => {
@@ -285,7 +289,7 @@ pub fn trap(instr: u16, vm: &mut VM) {
         }
         0x21 => {
             // Write out character
-            let c = vm.registers.r0 as u8;
+            let c = (vm.registers.r0 & 0xFF) as u8;
             print!("{}", c as char);
         }
         0x22 => {
@@ -302,14 +306,15 @@ pub fn trap(instr: u16, vm: &mut VM) {
         0x23 => {
             // In, Print a prompt on the screen and read a single character from the keyboard. The character is echoed onto the console monitor, and its ASCII code is copied into R0.The high eight bits of R0 are cleared.
             print!("Enter a character: ");
+            std::io::stdout().flush().unwrap();
 
-            let mut buf: [u8; 1] = [0; 1];
-            let _ = std::io::stdin().read_exact(&mut buf).unwrap();
+            let c = vm.getc_blocking();
 
-            vm.registers.r0 = u16::from(buf[0]);
+            vm.registers.r0 = vm.registers.r0 & 0xFF;
+            vm.registers.r0 = u16::from(c & 0xFF);
             vm.registers.update_flags(0);
 
-            print!("{}", char::from(buf[0]));
+            print!("{}", char::from(c as u8));
             std::io::stdout().flush().unwrap();
         }
         0x24 => {
@@ -318,12 +323,13 @@ pub fn trap(instr: u16, vm: &mut VM) {
 
             while vm.read_mem(addr) != 0 {
                 let word = vm.read_mem(addr);
-                let [ch2, ch1] = word.to_be_bytes();
+                let low = (word & 0xFF) as u8;
+                let high = (word >> 8) as u8;
 
-                print!("{}", char::from(ch1));
+                print!("{}", char::from(low));
 
-                if ch2 != 0 {
-                    print!("{}", char::from(ch2));
+                if high != 0 {
+                    print!("{}", char::from(high));
                 }
 
                 addr = addr.wrapping_add(1);

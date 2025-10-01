@@ -3,9 +3,11 @@ use crate::{
     registers::Registers,
 };
 use byteorder::{BigEndian, ReadBytesExt};
+use crossterm::event::{self, Event, KeyCode};
 use std::{
     fs::File,
     io::{BufReader, Read},
+    time::Duration,
 };
 
 const MEMORY_MAX: usize = 1 << 16 as usize;
@@ -26,8 +28,8 @@ impl VM {
     }
 
     pub fn read_mem(&mut self, address: u16) -> u16 {
-        if address == 0xFE00 {
-            self.handle_keyboard();
+        if address == MemoryMappedRegister::KBSR as u16 {
+            self.update_keyboard();
         }
 
         self.memory[address as usize]
@@ -66,31 +68,43 @@ impl VM {
         Ok(())
     }
 
-    fn handle_keyboard(&mut self) {
-        let mut buf = [0; 1];
-
-        std::io::stdin().read_exact(&mut buf).unwrap();
-
-        if buf[0] != 0 {
-            self.write_mem(MemoryMappedRegister::KBSR as u16, 0b1000_0000_0000_0000);
-            self.write_mem(MemoryMappedRegister::KBDR as u16, buf[0] as u16);
+    fn update_keyboard(&mut self) {
+        if event::poll(Duration::from_millis(0)).unwrap() {
+            if let Event::Key(key_event) = event::read().unwrap() {
+                if let KeyCode::Char(c) = key_event.code {
+                    self.write_mem(MemoryMappedRegister::KBSR as u16, 0x8000);
+                    self.write_mem(MemoryMappedRegister::KBDR as u16, c as u16);
+                }
+            }
         } else {
+            // No key ready
             self.write_mem(MemoryMappedRegister::KBSR as u16, 0);
         }
     }
 
+    pub fn getc_blocking(&mut self) -> u16 {
+        loop {
+            self.update_keyboard(); // refresh KBSR/KBDR
+            if self.read_mem(MemoryMappedRegister::KBSR as u16) != 0 {
+                return self.read_mem(MemoryMappedRegister::KBDR as u16) & 0xFF;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     pub fn step(&mut self) {
-        println!("PC: {:x}", self.registers.pc);
+        // println!("PC: {:x}", self.registers.pc);
         let instr = self.read_mem(self.registers.pc);
         self.registers.pc = self.registers.pc.wrapping_add(1);
-        println!("Opcode: {:?}", instructions::get_opcode(instr));
+        // println!("Opcode: {:?}", instructions::get_opcode(instr));
 
-        match instructions::get_opcode(instr) {
-            Some(Opcode::BR) => println!("Code Reg: {:0>16b}", self.registers.cond),
-            _ => {}
-        }
+        // match instructions::get_opcode(instr) {
+        //     Some(Opcode::BR) => println!("Code Reg: {:0>16b}", self.registers.cond),
+        //     Some(Opcode::TRAP) => println!("Trap code: {:x}", instr & 0xFF),
+        //     _ => {}
+        // }
 
-        println!("Instruction: {:0>16b}", instr);
+        // println!("Instruction: {:0>16b}", instr);
 
         instructions::execute_instruction(instr, self);
     }
@@ -105,6 +119,7 @@ impl VM {
         );
         while self.running {
             self.step();
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 }

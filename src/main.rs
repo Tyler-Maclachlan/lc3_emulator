@@ -1,4 +1,5 @@
 use byteorder::{BigEndian, ReadBytesExt};
+use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use std::{
     env,
     fs::File,
@@ -430,7 +431,7 @@ mod vm;
 // }
 
 fn main() -> std::io::Result<()> {
-    // enable_raw_mode()?;
+    enable_raw_mode()?;
     let args: Vec<String> = env::args().collect();
 
     if args.len() < 2 {
@@ -460,6 +461,10 @@ fn main() -> std::io::Result<()> {
     // vm.step();
     vm.execute_program();
 
-    // disable_raw_mode()?;
+    // let c = instructions::getc();
+
+    // println!("Char: {}, {:0>16b}", char::from(c as u8), c);
+
+    disable_raw_mode()?;
     Ok(())
 }
